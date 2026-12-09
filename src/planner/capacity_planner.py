@@ -764,6 +764,37 @@ def kv_cache_req(
     return KVCacheDetail(model_name, model_config, context_len, batch_size).kv_cache_size_gb
 
 
+def per_gpu_kv_cache_bytes_per_token(
+    kv_cache_detail: KVCacheDetail, tp: int = 1, pp: int = 1
+) -> float:
+    """
+    KV cache bytes one token occupies on a single GPU of a TP x PP replica.
+
+    Mirrors how vLLM lays out the KV cache across ranks:
+    - Standard attention (MHA, GQA, MQA): KV heads are sharded across TP ranks,
+      but each rank keeps at least one head, so once tp > num_kv_heads the heads
+      are replicated instead of split further (max(1, num_kv_heads // tp) per rank).
+    - MLA: the compressed latent is not sharded by TP, every TP rank stores the
+      whole latent for its layers.
+    - PP splits the layers across stages.
+
+    Args:
+        kv_cache_detail: KV cache details for the model
+        tp: Tensor parallelism degree
+        pp: Pipeline parallelism degree
+
+    Returns:
+        Per-token KV cache bytes on one GPU
+    """
+    if kv_cache_detail.attention_type == AttentionType.MLA:
+        per_rank_bytes = float(kv_cache_detail.per_token_memory_bytes)
+    else:
+        num_kv_heads = kv_cache_detail.num_key_value_heads
+        kv_heads_per_rank = max(1, num_kv_heads // tp)
+        per_rank_bytes = kv_cache_detail.per_token_memory_bytes * kv_heads_per_rank / num_kv_heads
+    return per_rank_bytes / pp
+
+
 def total_kv_cache_blocks(
     model_name: str,
     model_config: AutoConfig,
@@ -798,10 +829,12 @@ def total_kv_cache_blocks(
         hf_token: Optional HuggingFace token for gated models
 
     Returns:
-        Total number of KV cache blocks
+        Number of KV cache blocks per model replica (what vLLM reports as its
+        GPU KV cache block count). Every GPU of a replica holds the same number
+        of blocks, each covering its share of the layers and KV heads.
     """
     kv_cache_detail = KVCacheDetail(model_name, model_config, context_len, batch_size)
-    per_token_memory = kv_cache_detail.per_token_memory_bytes / (tp * pp)
+    per_token_memory = per_gpu_kv_cache_bytes_per_token(kv_cache_detail, tp, pp)
     per_block_memory = per_token_memory * block_size
 
     kv_cache_allocatable = allocatable_kv_cache_memory(
@@ -817,7 +850,10 @@ def total_kv_cache_blocks(
         hf_token=hf_token,
     )
 
-    total_kv_blocks = gib_to_bytes(kv_cache_allocatable) // per_block_memory
+    # allocatable_kv_cache_memory sums all tp * pp * dp GPUs, while
+    # per_block_memory is what one block takes on a single GPU.
+    per_gpu_allocatable = kv_cache_allocatable / gpus_required(tp, pp, dp)
+    total_kv_blocks = gib_to_bytes(per_gpu_allocatable) // per_block_memory
     return int(total_kv_blocks)
 
 
@@ -865,8 +901,12 @@ def max_concurrent_requests(
         hf_token=hf_token,
     )
 
-    # Find kv cache requirement for one request of max-model-len
-    per_request_kv_cache_req = kv_cache_req(model_name, model_config, max_model_len)
+    # KV cache one request of max-model-len takes across the GPUs of a replica,
+    # counting KV heads (or the MLA latent) that every TP rank keeps a copy of
+    kv_cache_detail = KVCacheDetail(model_name, model_config, max_model_len)
+    per_request_kv_cache_req = bytes_to_gib(
+        per_gpu_kv_cache_bytes_per_token(kv_cache_detail, tp, pp) * tp * pp * max_model_len
+    )
     # MEDIUM FIX: Check if allocatable_kv is non-positive to prevent division by zero
     if per_request_kv_cache_req == 0 or kv_cache_allocatable <= 0:
         return 0
@@ -1066,8 +1106,8 @@ def auto_max_model_len(
     Calculate the maximum possible max_model_len that fits in available GPU memory
     while allowing at least 1 concurrent request.
 
-    Solves the memory equation backwards:
-        max_model_len = floor(allocatable_kv_bytes / per_token_kv_bytes)
+    Solves the memory equation backwards on a single GPU:
+        max_model_len = floor(per_gpu_allocatable_kv_bytes / per_gpu_token_kv_bytes)
     Then caps at model's max_position_embeddings.
 
     Args:
@@ -1100,12 +1140,16 @@ def auto_max_model_len(
         return 0
 
     kv_detail = KVCacheDetail(model_name, model_config, context_len=1, batch_size=1)
-    per_token_bytes = kv_detail.per_token_memory_bytes / (tp * pp)
+    per_token_bytes = per_gpu_kv_cache_bytes_per_token(kv_detail, tp, pp)
 
     if per_token_bytes <= 0:
         return 0
 
-    max_tokens = int(gib_to_bytes(allocatable_kv) // per_token_bytes)
+    # A single request has to fit on one replica, so compare one GPU's share of
+    # the allocatable memory (which sums all tp * pp * dp GPUs) with the bytes a
+    # token takes on one GPU.
+    per_gpu_allocatable = allocatable_kv / gpus_required(tp, pp, dp)
+    max_tokens = int(gib_to_bytes(per_gpu_allocatable) // per_token_bytes)
 
     if max_tokens <= 0:
         return 0
