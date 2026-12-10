@@ -149,6 +149,7 @@ class CalculateResponse(BaseModel):
     total_gpus_required: int | None = None
     allocatable_kv_cache_memory_gb: float | None = None
     max_concurrent_requests: int | None = None
+    replica_per_request_kv_cache_gb: float | None = None
     total_kv_cache_blocks: int | None = None
     activation_memory_gb: float | None = None
     cuda_graph_memory_gb: float | None = None

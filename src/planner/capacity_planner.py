@@ -795,6 +795,29 @@ def per_gpu_kv_cache_bytes_per_token(
     return per_rank_bytes / pp
 
 
+def replica_per_request_kv_cache_gb(
+    kv_cache_detail: KVCacheDetail, tp: int = 1, pp: int = 1
+) -> float:
+    """
+    KV cache (GiB) one request of kv_cache_detail.context_len tokens takes across
+    the tp * pp GPUs of a replica.
+
+    Unlike kv_cache_detail.per_request_kv_cache_gb, this counts the KV heads (or
+    the MLA latent) that every TP rank keeps a copy of, so it is the size
+    max_concurrent_requests divides the allocatable KV cache memory by.
+
+    Args:
+        kv_cache_detail: KV cache details for the model and context length
+        tp: Tensor parallelism degree
+        pp: Pipeline parallelism degree
+
+    Returns:
+        Per-request KV cache in GiB across one replica
+    """
+    per_gpu_bytes = per_gpu_kv_cache_bytes_per_token(kv_cache_detail, tp, pp)
+    return bytes_to_gib(per_gpu_bytes * tp * pp * kv_cache_detail.context_len)
+
+
 def total_kv_cache_blocks(
     model_name: str,
     model_config: AutoConfig,
@@ -904,9 +927,7 @@ def max_concurrent_requests(
     # KV cache one request of max-model-len takes across the GPUs of a replica,
     # counting KV heads (or the MLA latent) that every TP rank keeps a copy of
     kv_cache_detail = KVCacheDetail(model_name, model_config, max_model_len)
-    per_request_kv_cache_req = bytes_to_gib(
-        per_gpu_kv_cache_bytes_per_token(kv_cache_detail, tp, pp) * tp * pp * max_model_len
-    )
+    per_request_kv_cache_req = replica_per_request_kv_cache_gb(kv_cache_detail, tp, pp)
     # MEDIUM FIX: Check if allocatable_kv is non-positive to prevent division by zero
     if per_request_kv_cache_req == 0 or kv_cache_allocatable <= 0:
         return 0
@@ -1487,6 +1508,7 @@ def calculate_capacity(
         "total_gpus_required": None,
         "allocatable_kv_cache_memory_gb": None,
         "max_concurrent_requests": None,
+        "replica_per_request_kv_cache_gb": None,
         "total_kv_cache_blocks": None,
         "activation_memory_gb": None,
         "cuda_graph_memory_gb": None,
@@ -1536,6 +1558,9 @@ def calculate_capacity(
             pp=pp,
             dp=dp,
             hf_token=hf_token,
+        )
+        result["replica_per_request_kv_cache_gb"] = round(
+            replica_per_request_kv_cache_gb(kv, tp, pp), 4
         )
         result["total_kv_cache_blocks"] = int(
             total_kv_cache_blocks(

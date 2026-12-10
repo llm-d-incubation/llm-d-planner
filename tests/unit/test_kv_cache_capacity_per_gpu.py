@@ -18,6 +18,7 @@ from planner.capacity_planner import (
     auto_max_model_len,
     max_concurrent_requests,
     per_gpu_kv_cache_bytes_per_token,
+    replica_per_request_kv_cache_gb,
     total_kv_cache_blocks,
 )
 
@@ -188,3 +189,39 @@ def test_max_concurrent_requests_unchanged_when_tp_divides_kv_heads(per_gpu_budg
     )
 
     assert actual == int(PER_GPU_KV_GIB * tp * pp * dp // full_request_gib)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("tp", "pp"), [(1, 1), (2, 1), (8, 1), (2, 2)])
+def test_replica_per_request_matches_unsharded_size_when_tp_divides_kv_heads(tp, pp):
+    detail = KVCacheDetail("gqa", _gqa_config(64, 64, 8), context_len=32768)
+    assert replica_per_request_kv_cache_gb(detail, tp, pp) == pytest.approx(
+        detail.per_request_kv_cache_gb
+    )
+
+
+@pytest.mark.unit
+def test_replica_per_request_counts_mla_latent_on_every_tp_rank():
+    detail = KVCacheDetail("mla", _mla_config(), context_len=32768)
+    assert replica_per_request_kv_cache_gb(detail, 8, 1) == pytest.approx(
+        8 * detail.per_request_kv_cache_gb
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("config", "tp", "pp", "dp"),
+    [
+        (_gqa_config(28, 28, 4), 8, 1, 1),
+        (_gqa_config(64, 64, 8), 2, 2, 2),
+        (_mla_config(), 8, 1, 1),
+    ],
+)
+def test_max_concurrent_requests_divides_by_replica_per_request(per_gpu_budget, config, tp, pp, dp):
+    max_model_len = 32768
+    detail = KVCacheDetail("m", config, context_len=max_model_len)
+    per_request_gib = replica_per_request_kv_cache_gb(detail, tp, pp)
+
+    actual = max_concurrent_requests("m", config, max_model_len, gpu_memory=80, tp=tp, pp=pp, dp=dp)
+
+    assert actual == int(PER_GPU_KV_GIB * tp * pp * dp // per_request_gib)
