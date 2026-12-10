@@ -9,6 +9,7 @@ layout.
 """
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -26,7 +27,7 @@ PER_GPU_KV_GIB = 40
 GIB = 1024**3
 
 
-def _gqa_config(num_layers: int, num_heads: int, num_kv_heads: int) -> SimpleNamespace:
+def _gqa_config(num_layers: int, num_heads: int, num_kv_heads: int) -> Any:
     return SimpleNamespace(
         architectures=["Qwen3ForCausalLM"],
         torch_dtype="bfloat16",
@@ -39,7 +40,7 @@ def _gqa_config(num_layers: int, num_heads: int, num_kv_heads: int) -> SimpleNam
     )
 
 
-def _mla_config() -> SimpleNamespace:
+def _mla_config() -> Any:
     return SimpleNamespace(
         architectures=["DeepseekV3ForCausalLM"],
         torch_dtype="bfloat16",
