@@ -43,6 +43,7 @@ from planner.capacity_planner import (
     # Parameter / memory math
     model_params_by_dtype,
     model_total_params,
+    per_gpu_kv_cache_bytes_per_token,
     per_gpu_model_memory_required,
     precision_to_byte,
     total_kv_cache_blocks,
@@ -202,7 +203,7 @@ def test_max_concurrent_req():
     batch_size = 1
     gpu_mem = 40
     gpu_util = 1
-    per_req_kv_cache_req = kv_cache_req(qwen_model, model_config, context_len=max_model_len)
+    kv_cache_detail = KVCacheDetail(qwen_model, model_config, context_len=max_model_len)
 
     # Test a subset of parallelism configurations for reasonable test runtime
     test_configs = [
@@ -231,6 +232,12 @@ def test_max_concurrent_req():
             max_model_len=max_model_len,
             batch_size=batch_size,
         )
+
+        # KV cache one max-model-len request takes across the replica's GPUs,
+        # including KV heads replicated once tp exceeds num_key_value_heads
+        per_req_kv_cache_req = (
+            per_gpu_kv_cache_bytes_per_token(kv_cache_detail, tp, pp) * tp * pp * max_model_len
+        ) / 1024**3
 
         # Calculate expected max concurrent requests
         if per_req_kv_cache_req == 0:
@@ -287,7 +294,8 @@ def test_total_kv_cache_blocks(monkeypatch):
 
     assert estimated_per_token_memory == actual_per_token_memory
 
-    # Mock allocatable_kv_cache_memory depending on tp, pp for know values of qwen
+    # Mock allocatable_kv_cache_memory with the per-GPU KV cache memory observed
+    # for qwen, summed over all GPUs like the real function does
     def fake_allocatable_kv_cache_memory(
         model_name,
         model_config,
@@ -301,9 +309,9 @@ def test_total_kv_cache_blocks(monkeypatch):
         hf_token=None,
     ):
         if tp == 1:
-            return 68.89  # observed in experiments
+            return 68.89 * tp * pp * dp  # observed per GPU in experiments
         elif tp == 2:
-            return 68.09  # observed in experiments
+            return 68.09 * tp * pp * dp  # observed per GPU in experiments
 
     monkeypatch.setattr(
         "planner.capacity_planner.allocatable_kv_cache_memory", fake_allocatable_kv_cache_memory

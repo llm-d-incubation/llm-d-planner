@@ -322,8 +322,13 @@ def workload_specification():
         max_concurrent_requests_num = calc_result.get("max_concurrent_requests")
 
         if max_concurrent_requests_num is not None:
+            # the size max_concurrent_requests divides by: counts KV heads (or the MLA latent)
+            # every TP rank keeps a copy of, which kv_cache_detail's per-request size does not
+            replica_request_kv_gb = calc_result.get("replica_per_request_kv_cache_gb")
+            if replica_request_kv_gb is None:
+                replica_request_kv_gb = kv["per_request_kv_cache_gb"]
             col2.info(
-                f"Assuming the worst case scenario, such that every request contains `--max-model-len` tokens, each request takes {util.pretty_round(kv['per_request_kv_cache_gb'])} GB for KV cache, which means the maximum concurrent requests that can be processed is {max_concurrent_requests_num}."
+                f"Assuming the worst case scenario, such that every request contains `--max-model-len` tokens, each request takes {util.pretty_round(replica_request_kv_gb)} GB for KV cache across the GPUs of a replica, which means the maximum concurrent requests that can be processed is {max_concurrent_requests_num}."
             )
 
         # Display details on how KV cache is estimated
