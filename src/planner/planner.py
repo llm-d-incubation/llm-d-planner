@@ -206,6 +206,8 @@ class Planner:
         include_near_miss: bool = True,
         weights: dict[str, int] | None = None,
         enable_estimated: bool = True,
+        allowed_licenses: list[str] | None = None,
+        excluded_licenses: list[str] | None = None,
     ) -> RankedRecommendations:
         """Generate ranked recommendations from a specification.
 
@@ -216,6 +218,10 @@ class Planner:
             include_near_miss: Whether to include near-SLO configurations
             weights: Custom weights for balanced score (0-10 scale)
             enable_estimated: Whether to include estimated performance data
+            allowed_licenses: Only recommend models whose license is one of these
+                (e.g. ["Apache 2.0", "MIT"])
+            excluded_licenses: Never recommend models whose license is one of these
+                (e.g. ["Proprietary"])
 
         Returns:
             Ranked recommendations with 4 views (best_quality, lowest_cost, etc.)
@@ -237,6 +243,8 @@ class Planner:
             include_near_miss=include_near_miss,
             weights=weights,
             enable_estimated=enable_estimated,
+            allowed_licenses=allowed_licenses,
+            excluded_licenses=excluded_licenses,
         )
 
     def generate_deployment(
