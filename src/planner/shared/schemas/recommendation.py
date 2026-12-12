@@ -63,6 +63,11 @@ class DeploymentRecommendation(BaseModel):
     model_id: str | None = Field(None, description="Recommended model identifier")
     model_name: str | None = Field(None, description="Human-readable model name")
     model_uri: str | None = Field(None, description="Model artifact URI (e.g., OCI registry URI)")
+    model_license: str | None = Field(
+        default=None,
+        description="Model license, from the model catalog or else the Arena leaderboard "
+        "(None when unknown)",
+    )
     gpu_config: GPUConfig | None = None
 
     # Performance predictions (None when no viable config found)
@@ -185,6 +190,12 @@ class RankedRecommendations(BaseModel):
     )
     max_cost_ceiling: float | None = Field(
         default=None, description="Maximum monthly cost filter applied (USD)"
+    )
+    allowed_licenses: list[str] | None = Field(
+        default=None, description="License allow list applied (None = any license)"
+    )
+    excluded_licenses: list[str] | None = Field(
+        default=None, description="License exclude list applied (None = none excluded)"
     )
     include_near_miss: bool = Field(
         default=True, description="Whether near-SLO configurations are included"

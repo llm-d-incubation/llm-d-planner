@@ -63,6 +63,11 @@ class ScoringEngine:
             {r["model_name"] for r in self._arena_rows if r.get("category") == "overall"}
         )
         self._aa_names = sorted({m["name"] for m in self._aa_models})
+        self._arena_licenses: dict[str, str] = {}
+        for r in self._arena_rows:
+            name, license_name = r.get("model_name"), r.get("license")
+            if name and license_name and name not in self._arena_licenses:
+                self._arena_licenses[name] = license_name
 
         self._arena_norms, self._aa_norms = compute_normalizations(
             self._arena_rows, self._aa_models, self._categories
@@ -140,6 +145,9 @@ class ScoringEngine:
             aa_match_type=resolved.aa_match_type,
             overall=cat_scores.get("overall"),
             categories=cat_scores,
+            arena_license=(
+                self._arena_licenses.get(resolved.arena_name) if resolved.arena_name else None
+            ),
         )
 
     def get_scores(self, model_name: str, *, fuzzy: bool = False) -> ModelScorecard | None:

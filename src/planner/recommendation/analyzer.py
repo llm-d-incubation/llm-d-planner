@@ -7,6 +7,7 @@ ranks ALL filtered configurations independently by its own criterion.
 import logging
 
 from planner.shared.schemas import DeploymentRecommendation
+from planner.shared.utils import license_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,8 @@ class Analyzer:
         weights: dict[str, int] | None = None,
         use_case: str | None = None,
         preferred_models: list[str] | None = None,
+        allowed_licenses: list[str] | None = None,
+        excluded_licenses: list[str] | None = None,
     ) -> dict[str, list[DeploymentRecommendation]]:
         """
         Generate 4 ranked lists, each sorted independently by its criterion.
@@ -36,11 +39,20 @@ class Analyzer:
                      Keys: quality, price, latency
             use_case: Use case identifier (unused, kept for API compatibility)
             preferred_models: User-specified models that bypass min_quality filter
+            allowed_licenses: Only keep models whose license is one of these
+            excluded_licenses: Drop models whose license is one of these
 
         Returns:
             Dict with keys: best_quality, lowest_cost, lowest_latency, balanced
         """
-        filtered = self._apply_filters(configurations, min_quality, max_cost, preferred_models)
+        filtered = self._apply_filters(
+            configurations,
+            min_quality,
+            max_cost,
+            preferred_models,
+            allowed_licenses=allowed_licenses,
+            excluded_licenses=excluded_licenses,
+        )
 
         if not filtered:
             logger.warning("No configurations remain after filtering")
@@ -120,15 +132,21 @@ class Analyzer:
         min_quality: float | None,
         max_cost: float | None,
         preferred_models: list[str] | None = None,
+        allowed_licenses: list[str] | None = None,
+        excluded_licenses: list[str] | None = None,
     ) -> list[DeploymentRecommendation]:
         """
-        Apply quality and cost filters to configurations.
+        Apply quality, cost and license filters to configurations.
 
         Args:
             configs: List of configurations to filter
             min_quality: Minimum quality score (0-100), None = no filter
             max_cost: Maximum monthly cost (USD), None = no filter
             preferred_models: User-specified models that bypass min_quality filter
+            allowed_licenses: Only keep models whose license is one of these
+                (preferred models are not exempt), None = no filter
+            excluded_licenses: Drop models whose license is one of these,
+                None = no filter
 
         Returns:
             Filtered list of configurations
@@ -154,6 +172,18 @@ class Analyzer:
                 if c.cost_per_month_usd is not None and c.cost_per_month_usd <= max_cost
             ]
             logger.debug(f"After max_cost=${max_cost} filter: {len(filtered)} configs")
+
+        # Filter by model license
+        if allowed_licenses or excluded_licenses:
+            filtered = [
+                c
+                for c in filtered
+                if license_allowed(c.model_license, allowed_licenses, excluded_licenses)
+            ]
+            logger.debug(
+                f"After license filter (allowed={allowed_licenses}, "
+                f"excluded={excluded_licenses}): {len(filtered)} configs"
+            )
 
         return filtered
 
