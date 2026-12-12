@@ -491,6 +491,18 @@ def test_not_mla():
 
 
 @pytest.mark.hf_network
+@pytest.mark.parametrize(
+    "model",
+    ["deepseek-ai/DeepSeek-V3.2", "zai-org/GLM-5", "moonshotai/Kimi-K2.5"],
+)
+def test_mla_detected_beyond_deepseek_v3_architecture(model):
+    """MLA models whose architecture name is not DeepseekV2/V3ForCausalLM"""
+    model_config = get_model_config_from_hf(model)
+    kv_cache_detail = KVCacheDetail(model, model_config)
+    assert kv_cache_detail.attention_type == AttentionType.MLA
+
+
+@pytest.mark.hf_network
 def test_get_quant_method():
     """Tests getting quant method for models"""
 

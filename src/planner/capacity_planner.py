@@ -198,7 +198,7 @@ class KVCacheDetail:
             head_dim if head_dim is not None else int(self.hidden_size / self.num_attention_heads)
         )
         # Determine attention type
-        if use_mla(self.model_architecture):
+        if use_mla(text_config):
             self.attention_type = AttentionType.MLA
             self.kv_lora_rank = text_config.kv_lora_rank
             self.qk_rope_head_dim = text_config.qk_rope_head_dim
@@ -730,17 +730,38 @@ def inference_dtype_byte(model_config: AutoConfig) -> float:
         return DEFAULT_KV_CACHE_DTYPE_BYTES
 
 
-def use_mla(model_architecture: str) -> bool:
-    """
-    Returns true for models that use MLA attention
-    """
+# Text-config model types whose every attention layer is MLA in vLLM. Mirrors the
+# model types vLLM's ModelArchConfigConvertor.is_deepseek_mla checks, minus the
+# hybrid ones (kimi_linear, bailing_hybrid) that mix MLA with linear attention
+# layers, and DeepSeek V4, whose compressed attention needs its own formula.
+# Ref: vllm/transformers_utils/model_arch_config_convertor.py
+_MLA_MODEL_TYPES = frozenset(
+    {
+        "deepseek_v2",
+        "deepseek_v3",
+        "deepseek_v32",
+        "glm4_moe_lite",
+        "glm_moe_dsa",
+        "kimi_k2",
+        "pangu_ultra_moe",
+    }
+)
 
-    deepseek_mla_models = [
-        "DeepseekV3ForCausalLM",
-        "DeepseekV2ForCausalLM",
-    ]
 
-    return any(deepseek in model_architecture for deepseek in deepseek_mla_models)
+def use_mla(text_config: Any) -> bool:
+    """
+    Returns true for models that vLLM serves with MLA attention.
+
+    Like vLLM, this keys off the text config's model_type and requires a
+    kv_lora_rank, so DeepSeek V2 variants that ship without one (for example
+    deepseek-vl2-tiny) fall back to standard attention. Matching on the
+    architecture name instead misses MLA models that reuse the DeepSeek layout
+    under another name (DeepseekV32ForCausalLM, GlmMoeDsaForCausalLM,
+    Glm4MoeLiteForCausalLM, KimiK25ForConditionalGeneration).
+    """
+    if getattr(text_config, "model_type", None) not in _MLA_MODEL_TYPES:
+        return False
+    return getattr(text_config, "kv_lora_rank", None) is not None
 
 
 def kv_cache_req(
