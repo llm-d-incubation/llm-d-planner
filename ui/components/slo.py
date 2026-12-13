@@ -101,49 +101,62 @@ def get_workload_insights(use_case: str, qps: int, user_count: int) -> list:
     return messages
 
 
+# The percentiles the recommendation API compares benchmarks at (SLOTargets.percentile).
+SLO_PERCENTILES = ("p90", "p95", "p99")
+_PERCENTILE_SELECTOR_KEY = "slo_percentile_selector"
+
+
+def _apply_selected_percentile():
+    st.session_state.slo_percentile = st.session_state[_PERCENTILE_SELECTOR_KEY]
+
+
+def _render_percentile_selector():
+    """One percentile for all three targets, the one sent to the recommendation API."""
+    current = st.session_state.get("slo_percentile", "p95")
+    if current not in SLO_PERCENTILES:
+        current = "p95"
+        st.session_state.slo_percentile = current
+    # A generated specification sets slo_percentile directly, so the selector is synced to
+    # it on every run instead of keeping its own, possibly stale, choice.
+    st.session_state[_PERCENTILE_SELECTOR_KEY] = current
+    st.selectbox(
+        "Percentile",
+        SLO_PERCENTILES,
+        format_func=str.upper,
+        key=_PERCENTILE_SELECTOR_KEY,
+        on_change=_apply_selected_percentile,
+        help="Benchmarks are compared with the TTFT, ITL and E2E targets at this percentile.",
+    )
+
+
 def _render_slo_targets(slo_defaults):
-    """Render the SLO target inputs (TTFT, ITL, E2E) with percentile selectors."""
+    """Render the SLO target inputs (TTFT, ITL, E2E) and the percentile they apply at."""
     st.write("**SLO Targets**")
 
-    percentile_options = ["P50", "P90", "P95", "P99"]
-    percentile_map = {"P50": "p50", "P90": "p90", "P95": "p95", "P99": "p99"}
-    reverse_map = {"p50": "P50", "p90": "P90", "p95": "P95", "p99": "P99"}
+    _render_percentile_selector()
 
     prev_ttft = st.session_state.get("_last_ttft")
     prev_itl = st.session_state.get("_last_itl")
     prev_e2e = st.session_state.get("_last_e2e")
 
     def render_slo_input(metric: str, label: str, step: int):
-        """Render a single SLO input (value + percentile selector)."""
+        """Render a single SLO target input."""
         metric_key = {"ttft": "ttft_ms", "itl": "itl_ms", "e2e": "e2e_ms"}[metric]
         val_min = int(slo_defaults[metric_key]["min"])
         val_max = int(slo_defaults[metric_key]["max"])
         input_key = f"input_{metric}"
         custom_key = f"custom_{metric}"
-        pct_key = f"{metric}_percentile"
         if input_key not in st.session_state:
             st.session_state[input_key] = slo_defaults[metric_key]["default"]
         st.write(f"**{label}**")
-        val_col, pct_col = st.columns([2, 1])
-        with val_col:
-            st.number_input(
-                f"{metric.upper()} value",
-                min_value=1,
-                step=step,
-                key=input_key,
-                label_visibility="collapsed",
-            )
-            st.session_state[custom_key] = st.session_state[input_key]
-        with pct_col:
-            pct_display = reverse_map.get(st.session_state[pct_key], "P95")
-            selected_pct = st.selectbox(
-                f"{metric.upper()} percentile",
-                percentile_options,
-                index=percentile_options.index(pct_display),
-                key=f"{metric}_pct_selector",
-                label_visibility="collapsed",
-            )
-            st.session_state[pct_key] = percentile_map[selected_pct]
+        st.number_input(
+            f"{metric.upper()} value",
+            min_value=1,
+            step=step,
+            key=input_key,
+            label_visibility="collapsed",
+        )
+        st.session_state[custom_key] = st.session_state[input_key]
         st.caption(f"Recommended Range: {val_min:,} - {val_max:,} ms")
 
     render_slo_input("ttft", "TTFT (Time to First Token)", step=100)
