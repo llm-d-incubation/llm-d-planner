@@ -245,7 +245,7 @@ Generate ranked deployment recommendations from a specification.
 - `allowed_licenses: list[str] | None = None` - Only recommend models whose license is in this list (e.g. `["Apache 2.0", "MIT"]`); models with an unknown license are left out
 - `excluded_licenses: list[str] | None = None` - Never recommend models whose license is in this list (e.g. `["Proprietary"]`)
 
-License names are matched ignoring case, spaces versus hyphens, and a trailing "License", so `"Apache-2.0"` matches `"Apache 2.0"`. A model's license comes from the model catalog, or else from the Arena leaderboard entry it was scored against, and is returned in each recommendation's `model_license`.
+License names are matched ignoring case, spaces versus hyphens, and a trailing "License", so `"Apache-2.0"` matches `"Apache 2.0"`. A model's license comes from the model catalog, or else from the Arena leaderboard entry it was scored against when that entry matched the model by name exactly (a fuzzy match leaves the license unknown), and is returned in each recommendation's `model_license`. Arena license names are coarser than catalog names (for example `Llama` rather than `Llama 4 Community License`), so an exclude list may need both spellings to catch Arena-sourced licenses.
 
 **Example:**
 

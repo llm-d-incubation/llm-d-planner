@@ -33,6 +33,7 @@ from planner.shared.schemas import (
 )
 from planner.shared.utils import extract_gpu_max_counts, normalize_gpu_types, normalize_license
 from quality_scoring.engine import ScoringEngine
+from quality_scoring.models import MatchType
 
 from .scorer import Scorer
 
@@ -426,7 +427,13 @@ class ConfigFinder:
             # License: the catalog entry is curated, so prefer it over the
             # Arena leaderboard's license for the matched model
             model_license = model.license if model and normalize_license(model.license) else None
-            if model_license is None and scorecard is not None:
+            # A fuzzy Arena match can be a different model, so its license
+            # would be a guess; a license filter should treat that as unknown.
+            if (
+                model_license is None
+                and scorecard is not None
+                and scorecard.arena_match_type in (MatchType.EXACT, MatchType.EQUIVALENT)
+            ):
                 model_license = scorecard.arena_license
 
             # Build benchmark_metrics with all percentile values for UI display
