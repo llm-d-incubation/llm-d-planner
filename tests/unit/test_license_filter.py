@@ -193,7 +193,7 @@ class TestEngineArenaLicense:
 
 @pytest.mark.unit
 class TestConfigFinderModelLicense:
-    def _finder(self, catalog_models, arena_license):
+    def _finder(self, catalog_models, arena_license, match_type=MatchType.EXACT):
         source = MagicMock()
         source.find_configurations_meeting_slo.return_value = [
             _make_bench(model="org/model-a"),
@@ -206,7 +206,7 @@ class TestConfigFinderModelLicense:
             model_name="org/model-a",
             arena_name="model-a",
             aa_name=None,
-            arena_match_type=MatchType.EXACT,
+            arena_match_type=match_type,
             arena_license=arena_license,
         )
         return ConfigFinder(
@@ -233,6 +233,16 @@ class TestConfigFinderModelLicense:
 
     def test_no_license_known(self):
         assert self._license(self._finder([], None)) is None
+
+    def test_arena_license_from_equivalent_match(self):
+        finder = self._finder([], "MIT", match_type=MatchType.EQUIVALENT)
+        assert self._license(finder) == "MIT"
+
+    @pytest.mark.parametrize("match_type", [MatchType.FUZZY, MatchType.NONE, None])
+    def test_arena_license_ignored_for_inexact_match(self, match_type):
+        # A fuzzy match can be a different model (a Llama-derived distill
+        # matching "deepseek-r1" and its MIT license), so its license is unknown.
+        assert self._license(self._finder([], "MIT", match_type=match_type)) is None
 
 
 @pytest.fixture
