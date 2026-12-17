@@ -31,8 +31,9 @@ from planner.shared.schemas import (
     SLOTargets,
     TrafficProfile,
 )
-from planner.shared.utils import extract_gpu_max_counts, normalize_gpu_types
+from planner.shared.utils import extract_gpu_max_counts, normalize_gpu_types, normalize_license
 from quality_scoring.engine import ScoringEngine
+from quality_scoring.models import MatchType
 
 from .scorer import Scorer
 
@@ -406,6 +407,7 @@ class ConfigFinder:
 
             # Calculate quality score
             quality_score_raw = 0.0
+            scorecard = None
             if self._engine is not None:
                 from .quality import compute_quality_score
 
@@ -425,6 +427,18 @@ class ConfigFinder:
             # Use catalog info if available, otherwise use benchmark model_hf_repo
             model_id = model.model_id if model else bench.model_hf_repo
             model_name = model.name if model else bench.model_hf_repo
+
+            # License: the catalog entry is curated, so prefer it over the
+            # Arena leaderboard's license for the matched model
+            model_license = model.license if model and normalize_license(model.license) else None
+            # A fuzzy Arena match can be a different model, so its license
+            # would be a guess; a license filter should treat that as unknown.
+            if (
+                model_license is None
+                and scorecard is not None
+                and scorecard.arena_match_type in (MatchType.EXACT, MatchType.EQUIVALENT)
+            ):
+                model_license = scorecard.arena_license
 
             # Build benchmark_metrics with all percentile values for UI display
             benchmark_metrics = {
@@ -476,6 +490,7 @@ class ConfigFinder:
                 model_id=model_id,
                 model_name=model_name,
                 model_uri=getattr(bench, "model_uri", None),
+                model_license=model_license,
                 gpu_config=gpu_config,
                 predicted_ttft_p95_ms=predicted_ttft,
                 predicted_itl_p95_ms=predicted_itl,

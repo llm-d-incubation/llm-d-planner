@@ -152,6 +152,7 @@ class ModelScorecard:
     aa_match_type: MatchType | None = None
     overall: CompositeScore | None = None
     categories: dict[str, CompositeScore] = field(default_factory=dict)
+    arena_license: str | None = None
 
 
 @dataclass
