@@ -43,6 +43,7 @@ def _gqa_config(num_layers: int, num_heads: int, num_kv_heads: int) -> Any:
 def _mla_config() -> Any:
     return SimpleNamespace(
         architectures=["DeepseekV3ForCausalLM"],
+        model_type="deepseek_v3",
         torch_dtype="bfloat16",
         num_hidden_layers=61,
         hidden_size=7168,
