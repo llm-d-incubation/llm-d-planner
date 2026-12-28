@@ -216,6 +216,24 @@ class BenchmarkRepository:
                 conn.rollback()
                 raise
 
+    def ping(self, lock_timeout: float = 1.0) -> bool:
+        """Check that the database answers a read of the benchmark table.
+
+        Raises sqlite3.Error when the connection is closed or the schema is missing.
+        Returns False without touching the database when another caller has held the
+        connection for longer than lock_timeout, e.g. during a bulk load: the database
+        is in use, which is not a failure.
+        """
+        if not self._connection_lock.acquire(timeout=lock_timeout):
+            return False
+        try:
+            with closing(self._conn.cursor()) as cursor:
+                cursor.execute("SELECT 1 FROM exported_summaries LIMIT 1")
+                cursor.fetchall()
+        finally:
+            self._connection_lock.release()
+        return True
+
     def get_stats(self) -> dict:
         """Get current database statistics."""
         with self._connection_lock:

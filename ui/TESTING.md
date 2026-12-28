@@ -184,7 +184,8 @@ pip install --upgrade streamlit
 # Check FastAPI is running
 curl http://localhost:8000/health
 
-# Should return: {"status":"healthy","service":"ai-pre-deployment-assistant"}
+# Should return: {"status":"healthy","service":"planner","checks":{"database":"ok"}}
+# A 503 with "database": "unavailable" means the benchmark database can't be read
 ```
 
 ### Recommendation request fails
