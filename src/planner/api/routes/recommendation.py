@@ -3,7 +3,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from planner.api.dependencies import get_workflow
 from planner.orchestration.workflow import RecommendationWorkflow
@@ -75,6 +75,15 @@ class RecommendationRequest(BaseModel):
     min_quality: float | None = None
     max_cost: float | None = None
     include_near_miss: bool = True
+    allowed_licenses: list[str] | None = Field(
+        default=None,
+        description="Only recommend models whose license is one of these "
+        '(e.g. ["Apache 2.0", "MIT"]). Models with an unknown license are left out.',
+    )
+    excluded_licenses: list[str] | None = Field(
+        default=None,
+        description='Never recommend models whose license is one of these (e.g. ["Proprietary"]).',
+    )
 
 
 @router.post("/generate-recommendations")
@@ -115,6 +124,8 @@ def generate_recommendations(
             include_near_miss=request.include_near_miss,
             weights=weights_dict,
             enable_estimated=request.enable_estimated,
+            allowed_licenses=request.allowed_licenses,
+            excluded_licenses=request.excluded_licenses,
         )
 
         return response

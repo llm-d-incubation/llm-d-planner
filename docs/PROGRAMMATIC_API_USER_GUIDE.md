@@ -242,6 +242,10 @@ Generate ranked deployment recommendations from a specification.
 - `min_quality: float | None = None` - Minimum quality score filter
 - `max_cost: float | None = None` - Maximum cost filter (USD/month)
 - `include_near_miss: bool = True` - Include near-miss configurations (slightly exceed SLO targets)
+- `allowed_licenses: list[str] | None = None` - Only recommend models whose license is in this list (e.g. `["Apache 2.0", "MIT"]`); models with an unknown license are left out
+- `excluded_licenses: list[str] | None = None` - Never recommend models whose license is in this list (e.g. `["Proprietary"]`)
+
+License names are matched ignoring case, spaces versus hyphens, and a trailing "License", so `"Apache-2.0"` matches `"Apache 2.0"`. A model's license comes from the model catalog, or else from the Arena leaderboard entry it was scored against when that entry matched the model by name exactly (a fuzzy match leaves the license unknown), and is returned in each recommendation's `model_license`. Arena license names are coarser than catalog names (for example `Llama` rather than `Llama 4 Community License`), so an exclude list may need both spellings to catch Arena-sourced licenses.
 
 **Example:**
 
@@ -347,6 +351,8 @@ class Planner:
         min_quality: float | None = None,
         max_cost: float | None = None,
         include_near_miss: bool = True,
+        allowed_licenses: list[str] | None = None,
+        excluded_licenses: list[str] | None = None,
     ) -> RankedRecommendations: ...
     def generate_deployment(
         self,
@@ -625,6 +631,8 @@ Additional optional fields on the request (not part of the specification):
 - `min_quality: float | null` — minimum quality score filter
 - `max_cost: float | null` — maximum cost filter
 - `include_near_miss: bool = true` — include near-miss configurations
+- `allowed_licenses: list[str] | null` - only recommend models with one of these licenses
+- `excluded_licenses: list[str] | null` - never recommend models with one of these licenses
 
 ```json
 {
