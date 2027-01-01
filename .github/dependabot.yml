@@ -1,14 +1,5 @@
 version: 2
 updates:
-  # Python dependencies (main project via uv/pyproject.toml)
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    groups:
-      all-dependencies:
-        update-types: ["major", "minor", "patch"]
-
   # Python dependencies (UI Dockerfile)
   - package-ecosystem: "pip"
     directory: "/ui"
